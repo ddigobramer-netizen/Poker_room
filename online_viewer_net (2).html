@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>4-Max Poker Room</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 16px;
+      background: #0b1220;
+      color: #f8fafc;
+      font-family: Arial, sans-serif;
+    }
+    .box {
+      max-width: 440px;
+      margin: 30px auto;
+      background: #131c31;
+      border: 1px solid #2b3a55;
+      border-radius: 16px;
+      padding: 20px;
+    }
+    h1 {
+      margin: 0 0 8px 0;
+      color: #fbbf24;
+      font-size: 22px;
+      text-align: center;
+    }
+    p {
+      margin: 0 0 16px 0;
+      color: #cbd5e1;
+      font-size: 13px;
+      text-align: center;
+    }
+    input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 12px;
+      margin-bottom: 10px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: #090e1a;
+      color: #ffffff;
+      font-size: 15px;
+    }
+    button {
+      width: 100%;
+      padding: 12px;
+      margin-top: 6px;
+      border: none;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .btn-green { background: #16a34a; color: #ffffff; }
+    .btn-gold { background: #fbbf24; color: #090e1a; }
+    .btn-red { background: #dc2626; color: #ffffff; }
+    .btn-blue { background: #2563eb; color: #ffffff; }
+    .game { display: none; }
+    .table-area {
+      background: #0f5132;
+      border: 3px solid #78350f;
+      border-radius: 16px;
+      padding: 14px;
+      margin: 12px 0;
+      text-align: center;
+    }
+    .pot {
+      color: #fde047;
+      font-weight: bold;
+      margin-bottom: 8px;
+    }
+    .cards {
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin: 8px 0;
+    }
+    .card {
+      background: #ffffff;
+      color: #0f172a;
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-weight: bold;
+      min-width: 34px;
+      text-align: center;
+    }
+    .red { color: #dc2626; }
+    .players-list {
+      background: #090e1a;
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 13px;
+      margin-bottom: 10px;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .status-bar {
+      margin-top: 10px;
+      font-size: 12px;
+      color: #93c5fd;
+      text-align: center;
+      word-break: break-word;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="box" id="lobbyBox">
+    <h1>4-MAX POKER ROOM</h1>
+    <p>ჩაწერე სახელი და ოთახის კოდი მეგობრებთან სათამაშოდ</p>
+    <input type="text" id="nameInp" placeholder="შენი სახელი" />
+    <input type="text" id="roomInp" placeholder="ოთახის კოდი (მაგ: 7777)" />
+    <button class="btn-green" onclick="enterTable()">მაგიდაზე დაჯდომა</button>
+    <div class="status-bar" id="lobbyStatus"></div>
+  </div>
+
+  <div class="box game" id="tableBox">
+    <div style="display:flex; justify-content:space-between; align-items:center; font-size:13px;">
+      <span>ოთახი: <strong id="rCodeDisp" style="color:#fbbf24;"></strong></span>
+      <span id="pCountDisp">1/4</span>
+    </div>
+
+    <div class="players-list" id="playersBox"></div>
+
+    <div class="table-area">
+      <div class="pot">ბანკი: <span id="potDisp">0</span></div>
+      <div class="cards" id="boardBox"></div>
+      <div id="msgDisp" style="font-size:12px; color:#e2e8f0;"></div>
+    </div>
+
+    <div style="font-size:13px; margin-bottom:4px;">შენი კარტები | ბალანსი: <strong id="chipsDisp">1000</strong></div>
+    <div class="cards" id="myCardsBox"></div>
+
+    <div class="grid-4">
+      <button class="btn-red" onclick="doMove('fold')">Fold</button>
+      <button class="btn-blue" onclick="doMove('call')">Check / Call</button>
+      <button class="btn-green" onclick="doMove('raise')">Raise +20</button>
+      <button class="btn-gold" onclick="doMove('allin')">All-In</button>
+    </div>
+
+    <button class="btn-gold" id="startBtn" onclick="dealHand()">ახალი დარიგება (Host)</button>
+    <button class="btn-blue" onclick="copyLink()">ლინკის კოპირება</button>
+    <div class="status-bar" id="tableStatus"></div>
+  </div>
+
+<script>
+const DB_URL = "https://poker-club-41212-default-rtdb.firebaseio.com";
+const uid = localStorage.getItem("poker_uid") || ("p_" + Math.random().toString(36).slice(2, 8));
+localStorage.setItem("poker_uid", uid);
+
+let roomCode = "";
+let myName = "";
+let currentState = null;
+
+const params = new URLSearchParams(window.location.search);
+if (params.get("room")) {
+  document.getElementById("roomInp").value = params.get("room");
+}
+
+function setStatus(txt) {
+  const ls = document.getElementById("lobbyStatus");
+  const ts = document.getElementById("tableStatus");
+  if (ls) ls.textContent = txt;
+  if (ts) ts.textContent = txt;
+}
+
+function cleanRoomCode(raw) {
+  const cleaned = (raw || "7777").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "");
+  return cleaned || "7777";
+}
+
+async function getRoom(code) {
+  const r = await fetch(DB_URL + "/rooms/" + encodeURIComponent(code) + ".json");
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+
+async function saveRoom(code, data) {
+  const r = await fetch(DB_URL + "/rooms/" + encodeURIComponent(code) + ".json", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data)
+  });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+}
+
+async function enterTable() {
+  myName = (document.getElementById("nameInp").value || "მოთამაშე").trim();
+  roomCode = cleanRoomCode(document.getElementById("roomInp").value);
+
+  const fallbackState = {
+    host: uid,
+    pot: 0,
+    bet: 0,
+    turn: 0,
+    stage: "waiting",
+    board: [],
+    msg: "დაელოდე მეგობრებს (მინ. 2 მოთამაშე) და დააჭირე დარიგებას",
+    players: [{
+      id: uid,
+      name: myName,
+      chips: 1000,
+      hand: [],
+      bet: 0,
+      folded: false
+    }]
+  };
+
+  currentState = fallbackState;
+  document.getElementById("lobbyBox").style.display = "none";
+  document.getElementById("tableBox").style.display = "block";
+  document.getElementById("rCodeDisp").textContent = roomCode;
+  draw(currentState);
+  setStatus("მაგიდა გაიხსნა, ვუკავშირდები ბაზას...");
+
+  try {
+    let st = await getRoom(roomCode);
+    if (!st || !Array.isArray(st.players)) {
+      st = fallbackState;
+      await saveRoom(roomCode, st);
+    } else if (!st.players.some(p => p.id === uid)) {
+      if (st.players.length >= 4) {
+        setStatus("ოთახში უკვე 4 მოთამაშეა (ლოკალური ხედი)");
+      } else {
+        st.players.push({
+          id: uid,
+          name: myName,
+          chips: 1000,
+          hand: [],
+          bet: 0,
+          folded: false
+        });
+        await saveRoom(roomCode, st);
+      }
+    }
+    currentState = st;
+    draw(st);
+    setStatus("ონლაინ კავშირი აქტიურია");
+  } catch (err) {
+    setStatus("ბაზის შეცდომა (" + err.message + ") — შეამოწმე Firebase Rules");
+  }
+
+  setInterval(refresh, 1300);
+}
+
+async function refresh() {
+  if (!roomCode) return;
+  try {
+    const st = await getRoom(roomCode);
+    if (!st || !Array.isArray(st.players)) return;
+    currentState = st;
+    draw(st);
+  } catch (err) {
+    setStatus("სინქრონიზაციის შეცდომა: " + err.message);
+  }
+}
+
+function makeDeck() {
+  const suits = ["♠", "♥", "♦", "♣"];
+  const vals = ["2","3","4","5","6","7","8","9","10","J","Q","K","A"];
+  const deck = [];
+  for (let s of suits) {
+    for (let v of vals) deck.push(v + s);
+  }
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
+}
+
+async function dealHand() {
+  let st = currentState;
+  try {
+    const remote = await getRoom(roomCode);
+    if (remote && Array.isArray(remote.players)) st = remote;
+  } catch (_) {}
+
+  if (!st || st.players.length < 2) {
+    alert("მინიმუმ 2 მოთამაშეა საჭირო.");
+    return;
+  }
+  const deck = makeDeck();
+  st.deck = deck;
+  st.board = [deck.pop(), deck.pop(), deck.pop()];
+  st.pot = 20 * st.players.length;
+  st.bet = 20;
+  st.turn = 0;
+  st.stage = "playing";
+  st.msg = "დარიგება დაიწყო! სვლა: " + st.players[0].name;
+
+  st.players.forEach(p => {
+    if (p.chips < 20) p.chips = 1000;
+    p.chips -= 20;
+    p.bet = 20;
+    p.folded = false;
+    p.hand = [deck.pop(), deck.pop()];
+  });
+
+  currentState = st;
+  draw(st);
+  try {
+    await saveRoom(roomCode, st);
+  } catch (err) {
+    setStatus("შენახვის შეცდომა: " + err.message);
+  }
+}
+
+async function doMove(type) {
+  let st = currentState;
+  try {
+    const remote = await getRoom(roomCode);
+    if (remote && Array.isArray(remote.players)) st = remote;
+  } catch (_) {}
+
+  if (!st || st.stage !== "playing") return;
+  const activePlayer = st.players[st.turn];
+  if (!activePlayer || activePlayer.id !== uid) {
+    alert("ახლა სხვისი სვლაა.");
+    return;
+  }
+
+  if (type === "fold") {
+    activePlayer.folded = true;
+    st.msg = activePlayer.name + " დანებდა (Fold)";
+  } else if (type === "call") {
+    const need = Math.max(0, st.bet - activePlayer.bet);
+    const pay = Math.min(need, activePlayer.chips);
+    activePlayer.chips -= pay;
+    activePlayer.bet += pay;
+    st.pot += pay;
+    st.msg = activePlayer.name + (pay === 0 ? " დააჩეკა (Check)" : " გაასწორა +" + pay);
+  } else if (type === "raise") {
+    const pay = Math.min(20, activePlayer.chips);
+    activePlayer.chips -= pay;
+    activePlayer.bet += pay;
+    st.bet = activePlayer.bet;
+    st.pot += pay;
+    st.msg = activePlayer.name + " გაზარდა +20";
+  } else if (type === "allin") {
+    const pay = activePlayer.chips;
+    activePlayer.chips = 0;
+    activePlayer.bet += pay;
+    if (activePlayer.bet > st.bet) st.bet = activePlayer.bet;
+    st.pot += pay;
+    st.msg = activePlayer.name + " წავიდა ALL-IN!";
+  }
+
+  const stillIn = st.players.filter(p => !p.folded);
+  if (stillIn.length === 1) {
+    stillIn[0].chips += st.pot;
+    st.msg = "🏆 მოიგო " + stillIn[0].name + " (+" + st.pot + ")";
+    st.pot = 0;
+    st.stage = "finished";
+  } else {
+    if (st.board.length < 5 && st.deck && st.deck.length > 0) {
+      st.board.push(st.deck.pop());
+    }
+    let next = (st.turn + 1) % st.players.length;
+    while (st.players[next].folded) {
+      next = (next + 1) % st.players.length;
+    }
+    st.turn = next;
+    if (st.board.length === 5 && st.turn === 0) {
+      const winner = stillIn[Math.floor(Math.random() * stillIn.length)];
+      winner.chips += st.pot;
+      st.msg = "🏆 ბანკი მოიგო: " + winner.name + " (+" + st.pot + ")";
+      st.pot = 0;
+      st.stage = "finished";
+    }
+  }
+
+  currentState = st;
+  draw(st);
+  try {
+    await saveRoom(roomCode, st);
+  } catch (err) {
+    setStatus("შენახვის შეცდომა: " + err.message);
+  }
+}
+
+function cardView(txt) {
+  const isRed = txt.includes("♥") || txt.includes("♦");
+  return '<div class="card ' + (isRed ? "red" : "") + '">' + txt + '</div>';
+}
+
+function draw(st) {
+  document.getElementById("pCountDisp").textContent = st.players.length + "/4";
+  document.getElementById("potDisp").textContent = st.pot || 0;
+  document.getElementById("msgDisp").textContent = st.msg || "";
+  document.getElementById("boardBox").innerHTML = (st.board || []).map(cardView).join("");
+
+  const me = st.players.find(p => p.id === uid);
+  document.getElementById("chipsDisp").textContent = me ? me.chips : 1000;
+  document.getElementById("myCardsBox").innerHTML = (me && me.hand ? me.hand : []).map(cardView).join("");
+
+  document.getElementById("playersBox").innerHTML = st.players.map((p, idx) => {
+    const turnMark = (st.stage === "playing" && st.turn === idx) ? " ◀ სვლა" : "";
+    const foldMark = p.folded ? " [Fold]" : "";
+    return "<div>" + p.name + " — " + p.chips + " ჩიპი" + foldMark + turnMark + "</div>";
+  }).join("");
+
+  document.getElementById("startBtn").style.display = (st.host === uid) ? "block" : "none";
+}
+
+function copyLink() {
+  const u = window.location.origin + window.location.pathname + "?room=" + roomCode;
+  navigator.clipboard?.writeText(u);
+  alert("ლინკი დაკოპირდა:\n" + u);
+}
+</script>
+</body>
+</html>
